@@ -950,6 +950,7 @@ pub fn app(
             primary: main,
             appearance: app.preferences.theme,
             palette: app.preferences.runtime_palette_json,
+            dynamic_color: app.preferences.use_system_dynamic_color,
         ) {
             Window(
                 id: main,
