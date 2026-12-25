@@ -13903,9 +13903,8 @@ impl CoreState {
                                     canvas_rotation_deg: canvas_rot,
                                     ..StrokeSampleInfo::default()
                                 };
-                                let r =
-                                    ((base_r * session.brush_dynamics.eval_size(&info)) as f32)
-                                        .max(min_r);
+                                let r = ((base_r * session.brush_dynamics.eval_size(&info)) as f32)
+                                    .max(min_r);
                                 (mp, r)
                             }
                         })
@@ -14085,10 +14084,9 @@ impl CoreState {
                             );
                         }
                         let (_, last_r) = *sample_eval.last().unwrap();
-                        let end_step = (last_r.abs().max(min_r)
-                            * 2.0
-                            * params.spacing.clamp(0.02, 2.5))
-                        .max(0.25);
+                        let end_step =
+                            (last_r.abs().max(min_r) * 2.0 * params.spacing.clamp(0.02, 2.5))
+                                .max(0.25);
                         if (!sim_p || last_r > 0.05)
                             && (residual >= (end_step * 0.25).min(0.5) || batch.is_empty())
                             && let Some(last_pt) = sampled.last()
