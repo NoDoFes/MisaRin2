@@ -1562,7 +1562,7 @@ impl ViewportCompositor {
         let checker_b: [u8; 3] = [217, 209, 209]; // BGRA gray  (0.82, 0.82, 0.85)
 
         let draw_grid = p.show_pixel_grid && z >= 4.0;
-        let grid_line_w = inv_z / dpr_x.min(dpr_y).max(1.0);
+        let grid_line_w = inv_z / dpr_x.min(dpr_y).max(0.01);
         let half_cw = cw * 0.5;
         let half_ch = ch * 0.5;
         let border_half = 0.5 * inv_z;
