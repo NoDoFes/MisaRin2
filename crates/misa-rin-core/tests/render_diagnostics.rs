@@ -118,11 +118,11 @@ fn diagnostics_visibility_drives_on_demand_cpu_sampling_without_hud() {
     assert_eq!(engine.state().perf.fps, 60.0);
     assert_eq!(engine.state().perf.cpu_percent, 0.0);
 
-    // Opening Preferences defaults to BrushStylus -> CPU sampling stays off.
+    // Opening Preferences defaults to General -> CPU sampling stays off.
     engine.open_dialog(DialogKind::Preferences).unwrap();
     assert_eq!(
         engine.state().preferences.active_tab,
-        PreferencesTab::BrushStylus
+        PreferencesTab::General
     );
     assert!(!is_cpu_sampling_enabled());
 
