@@ -15883,7 +15883,9 @@ mod platform_service_tests {
                 engine.state().preferences.active_tab,
                 PreferencesTab::General
             );
-            engine.set_preferences_tab(PreferencesTab::BrushStylus).unwrap();
+            engine
+                .set_preferences_tab(PreferencesTab::BrushStylus)
+                .unwrap();
 
             engine.set_locale(AppLocale::Ja).unwrap();
             engine.set_theme_mode(AppThemeMode::Light).unwrap();
