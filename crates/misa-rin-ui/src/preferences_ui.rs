@@ -1390,31 +1390,18 @@ pub fn pref_row_show_tooltips(app: misarin::Client) -> impl View {
                     }
                 }
             }
-            Column(gap: 4, align: leading) {
-                Switch(
-                    id: pref_show_tooltips,
-                    label: tr! {
-                        "zh-Hans" => "显示悬停提示",
-                        "zh-Hant" => "顯示懸停提示",
-                        "en" => "Show Hover Tooltips",
-                        "ja" => "ホバーツールチップを表示",
-                        "ko" => "호버 툴팁 표시"
-                    },
-                    label_hidden: true,
-                    checked: app.preferences.show_tooltips,
-                ) => app.set_show_tooltips(app.preferences.show_tooltips)
-                Text(
-                    content: tr! {
-                        "zh-Hans" => "鼠标悬停时显示工具、按钮和面板的提示卡片；关闭后不再弹出。",
-                        "zh-Hant" => "滑鼠懸停時顯示工具、按鈕與面板的提示卡片；關閉後不再彈出。",
-                        "en" => "Show tooltip cards for tools, buttons and panels on hover. Turn off to stop all hover tooltips.",
-                        "ja" => "ツール・ボタン・パネルのホバーツールチップを表示します。オフにすると表示されなくなります。",
-                        "ko" => "마우스를 올렸을 때 도구, 버튼, 패널의 툴팁 카드를 표시합니다. 끄면 더 이상 표시되지 않습니다."
-                    },
-                    style: caption,
-                    lines: 2,
-                )
-            }
+            Switch(
+                id: pref_show_tooltips,
+                label: tr! {
+                    "zh-Hans" => "显示悬停提示",
+                    "zh-Hant" => "顯示懸停提示",
+                    "en" => "Show Hover Tooltips",
+                    "ja" => "ホバーツールチップを表示",
+                    "ko" => "호버 툴팁 표시"
+                },
+                label_hidden: true,
+                checked: app.preferences.show_tooltips,
+            ) => app.set_show_tooltips(app.preferences.show_tooltips)
             Spacer
         }
     }

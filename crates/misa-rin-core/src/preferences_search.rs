@@ -944,4 +944,37 @@ mod tests {
             assert_eq!(hit.unwrap().tab, PreferencesTab::BrushStylus);
         }
     }
+
+    #[test]
+    fn searches_show_tooltips_across_locales_and_keywords() {
+        let profile = ShortcutProfile::default();
+        for (locale, query) in [
+            ("zh-Hans", "悬停提示"),
+            ("zh-Hans", "显示悬停提示"),
+            ("en", "tooltip"),
+            ("en", "tooltips"),
+            ("ja", "ホバーツールチップ"),
+            ("ko", "호버 툴팁"),
+        ] {
+            let res = search_preferences(locale, query, &profile);
+            let hit = res
+                .setting_hits
+                .iter()
+                .find(|h| h.item == PreferenceItemId::ShowTooltips);
+            assert!(
+                hit.is_some(),
+                "searching ({locale}, {query:?}) should hit ShowTooltips, got: {:?}",
+                res.setting_hits.iter().map(|h| &h.id).collect::<Vec<_>>()
+            );
+            assert_eq!(hit.unwrap().tab, PreferencesTab::General);
+        }
+
+        match resolve_preference_target("general.show_tooltips", "zh-Hans", &profile) {
+            Some(ResolvedPreferenceTarget::Setting { tab, item }) => {
+                assert_eq!(tab, PreferencesTab::General);
+                assert_eq!(item, PreferenceItemId::ShowTooltips);
+            }
+            _ => panic!("expected General / ShowTooltips"),
+        }
+    }
 }

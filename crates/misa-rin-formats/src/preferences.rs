@@ -1423,6 +1423,22 @@ mod appearance_tuning_tests {
     }
 
     #[test]
+    fn show_tooltips_defaults_and_roundtrips() {
+        assert!(AppearanceTuning::default().show_tooltips);
+
+        let legacy: AppearanceTuning = serde_json::from_str("{}").unwrap();
+        assert!(legacy.show_tooltips);
+
+        for enabled in [false, true] {
+            let mut tuning = AppearanceTuning::default();
+            tuning.show_tooltips = enabled;
+            let raw = serde_json::to_string(&tuning).unwrap();
+            let decoded: AppearanceTuning = serde_json::from_str(&raw).unwrap();
+            assert_eq!(decoded.show_tooltips, enabled);
+        }
+    }
+
+    #[test]
     fn pen_stroke_width_and_ratio_byte_roundtrip_exact_without_float_tail() {
         // Specifically guard against 12.0 -> 12.000068945223807 regression.
         assert_eq!(

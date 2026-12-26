@@ -16647,4 +16647,47 @@ mod platform_service_tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn show_tooltips_set_cancel_reset_and_persist() {
+        let dir = test_temp_dir("show-tooltips");
+        let mut engine = MisaRinEngine::with_user_data_dir(Some(dir.clone()));
+
+        assert!(engine.state().preferences.show_tooltips);
+
+        engine.set_show_tooltips(false).unwrap();
+        assert!(!engine.state().preferences.show_tooltips);
+
+        // Changing inside Preferences and cancelling rolls back to the pre-dialog value.
+        engine.open_dialog(DialogKind::Preferences).unwrap();
+        engine.set_show_tooltips(true).unwrap();
+        assert!(engine.state().preferences.show_tooltips);
+        engine.cancel_preferences().unwrap();
+        assert!(!engine.state().preferences.show_tooltips);
+
+        // Persisted false value survives engine reload.
+        drop(engine);
+        let mut reloaded = MisaRinEngine::with_user_data_dir(Some(dir.clone()));
+        assert!(!reloaded.state().preferences.show_tooltips);
+
+        // Resetting preferences restores show_tooltips to true.
+        reloaded.reset_preferences_to_default().unwrap();
+        assert!(reloaded.state().preferences.show_tooltips);
+
+        // Preferences search locates ShowTooltips.
+        reloaded.open_dialog(DialogKind::Preferences).unwrap();
+        reloaded
+            .set_preferences_search_query("悬停提示".into())
+            .unwrap();
+        assert!(
+            reloaded
+                .state()
+                .preferences
+                .search_setting_hits
+                .iter()
+                .any(|h| h.item == PreferenceItemId::ShowTooltips)
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

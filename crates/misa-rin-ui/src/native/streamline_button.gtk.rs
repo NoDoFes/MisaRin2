@@ -129,6 +129,9 @@ fn stroke_switch(
     hold.set_touch_only(true);
     hold.set_propagation_phase(gtk::PropagationPhase::Capture);
     hold.connect_pressed(move |gesture, _, _| {
+        if !bern_gtk::tooltips_enabled() {
+            return;
+        }
         let Some(widget) = gesture.widget() else {
             return;
         };

@@ -7594,7 +7594,12 @@ private struct MacCanvasSurfaceRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MacCanvasSurfaceView {
         let view = MacCanvasSurfaceView(frame: .zero)
-        BernTooltipSettings.shared.setEnabled(props.showTooltips)
+        let enabled = props.showTooltips
+        if BernTooltipSettings.shared.enabled != enabled {
+            DispatchQueue.main.async {
+                BernTooltipSettings.shared.setEnabled(enabled)
+            }
+        }
         view.onUndo = actions.undo
         view.onRedo = actions.redo
         view.onResetView = actions.resetView
@@ -7606,7 +7611,12 @@ private struct MacCanvasSurfaceRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MacCanvasSurfaceView, context: Context) {
-        BernTooltipSettings.shared.setEnabled(props.showTooltips)
+        let enabled = props.showTooltips
+        if BernTooltipSettings.shared.enabled != enabled {
+            DispatchQueue.main.async {
+                BernTooltipSettings.shared.setEnabled(enabled)
+            }
+        }
         view.onUndo = actions.undo
         view.onRedo = actions.redo
         view.onResetView = actions.resetView
@@ -9480,7 +9490,12 @@ private struct IOSCanvasSurfaceRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> IOSCanvasSurfaceView {
         let view = IOSCanvasSurfaceView(frame: .zero)
-        BernTooltipSettings.shared.setEnabled(props.showTooltips)
+        let enabled = props.showTooltips
+        if BernTooltipSettings.shared.enabled != enabled {
+            DispatchQueue.main.async {
+                BernTooltipSettings.shared.setEnabled(enabled)
+            }
+        }
         view.onUndo = actions.undo
         view.onRedo = actions.redo
         view.onResetView = actions.resetView
@@ -9491,7 +9506,12 @@ private struct IOSCanvasSurfaceRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ view: IOSCanvasSurfaceView, context: Context) {
-        BernTooltipSettings.shared.setEnabled(props.showTooltips)
+        let enabled = props.showTooltips
+        if BernTooltipSettings.shared.enabled != enabled {
+            DispatchQueue.main.async {
+                BernTooltipSettings.shared.setEnabled(enabled)
+            }
+        }
         view.onUndo = actions.undo
         view.onRedo = actions.redo
         view.onResetView = actions.resetView

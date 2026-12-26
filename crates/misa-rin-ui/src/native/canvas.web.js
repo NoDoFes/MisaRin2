@@ -538,9 +538,6 @@ export function mount({ host, props, actions, theme, effect, onCleanup }) {
   effect(() => {
     globalThis.__bernSetTooltipsEnabled?.(!!props.showTooltips());
   });
-  onCleanup(() => {
-    globalThis.__bernSetTooltipsEnabled?.(true);
-  });
 
   const container = document.createElement("div");
   container.tabIndex = 0;
