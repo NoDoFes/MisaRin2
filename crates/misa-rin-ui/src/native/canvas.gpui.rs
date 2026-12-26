@@ -513,7 +513,7 @@ pub(self) struct CanvasState {
     text_multiclick_active: bool,
     scroll_settle_gen: u64,
     view_settle_gen: u64,
-    last_zoom_settle: f64,
+    last_zoom_settle: Option<f64>,
 
     // Text editing caret blink (530 ms)
     pub(self) caret_visible: bool,
@@ -588,7 +588,7 @@ impl CanvasState {
             text_multiclick_active: false,
             scroll_settle_gen: 0,
             view_settle_gen: 0,
-            last_zoom_settle: -1.0,
+            last_zoom_settle: None,
             caret_visible: true,
             caret_blink_at: now,
             caret_timer_gen: 0,
@@ -1683,9 +1683,11 @@ pub fn render(props: Props, _actions: Actions, theme: Theme) -> impl IntoElement
                 }
 
                 st.sync_from_bridge(false);
-                let zoom_changed = (st.zoom - st.last_zoom_settle).abs() > 1e-9;
-                if zoom_changed {
-                    st.last_zoom_settle = st.zoom;
+                let zoom_changed = st
+                    .last_zoom_settle
+                    .is_some_and(|prev| (st.zoom - prev).abs() > 1e-9);
+                if st.last_zoom_settle.is_none() || zoom_changed {
+                    st.last_zoom_settle = Some(st.zoom);
                 }
                 let ants_active = st.advance_marching_ants();
                 let (needs_text_focus, needs_caret_blink) = st.sync_text_editing_state();
