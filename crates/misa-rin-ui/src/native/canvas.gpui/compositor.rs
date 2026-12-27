@@ -893,7 +893,7 @@ fn dirty_output_rect(
     Some((sx0, sy0, sx1, sy1))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ViewportBaseKey {
     out_w: u32,
     out_h: u32,
@@ -958,14 +958,81 @@ pub(super) enum CanvasFrame {
     Gpu(GpuFrame),
 }
 
+struct GpuMipLevel {
+    rev: u64,
+    image: Arc<gpui::RenderImage>,
+}
+
 #[derive(Default)]
 struct GpuCanvasCache {
     width: u32,
     height: u32,
-    rev: u64,
     checked: bool,
+    checked_rev: u64,
     opaque: bool,
-    levels: Vec<Option<Arc<gpui::RenderImage>>>,
+    /// Mip levels are built and uploaded lazily, one level at a time, and are
+    /// tagged with the source pixel revision they were built from. Editing
+    /// pixels therefore only rebuilds the currently visible level instead of
+    /// uploading the entire mip chain.
+    levels: Vec<Option<GpuMipLevel>>,
+}
+
+impl GpuCanvasCache {
+    fn clear_levels(&mut self, window: &mut gpui::Window) {
+        for old in self.levels.drain(..) {
+            if let Some(level) = old {
+                let _ = window.drop_image(level.image);
+            }
+        }
+    }
+
+    fn matches_dims(&self, source: &SourceCanvasCache) -> bool {
+        self.width == source.width && self.height == source.height
+    }
+
+    fn level_is_current(
+        &self,
+        source: &SourceCanvasCache,
+        level: usize,
+    ) -> bool {
+        self.matches_dims(source)
+            && self.checked
+            && self.checked_rev == source.last_pixel_rev
+            && self.opaque
+            && self
+                .levels
+                .get(level)
+                .and_then(|slot| slot.as_ref())
+                .is_some_and(|slot| slot.rev == source.last_pixel_rev)
+    }
+}
+
+fn viewport_base_key(source: &SourceCanvasCache, p: &CompositeParams) -> ViewportBaseKey {
+    let (out_w, out_h) = composite_output_dimensions(p.paint_w, p.paint_h, p.scale_factor);
+    let z = p.zoom.max(0.05);
+    ViewportBaseKey {
+        out_w,
+        out_h,
+        paint_w_bits: p.paint_w.to_bits(),
+        paint_h_bits: p.paint_h.to_bits(),
+        canvas_w: p.canvas_w.max(1),
+        canvas_h: p.canvas_h.max(1),
+        has_pixels: source.has_pixels,
+        zoom_bits: z.to_bits(),
+        rot_bits: p.rotation_deg.to_bits(),
+        show_pixel_grid: p.show_pixel_grid,
+        filter_mode: p.filter_mode,
+        is_dark: p.is_dark,
+        backdrop_rgb: p.backdrop_rgb,
+        paper_border_rgb: p.paper_border_rgb,
+    }
+}
+
+/// Keep using the already-warm CPU tile cache instead of switching to the GPU
+/// path when that would discard the tiles and force a full cache rebuild
+/// (e.g. right after a layer-drag frame updated a few CPU tiles).
+fn should_prefer_cpu(cache_valid: bool, dirty_pending: bool, gpu_level_ready: bool) -> bool {
+    cache_valid && (dirty_pending || !gpu_level_ready)
 }
 
 fn choose_gpu_mip_level(tier: u8, effective_scale: f64) -> usize {
@@ -1126,14 +1193,21 @@ impl ViewportCompositor {
                 p.canvas_h,
                 p.rotation_deg,
             );
-            if let Some(frame) = self.ensure_gpu_frame(source, p, effective_scale, tier, window) {
-                if dirty.is_some() {
-                    // Source pixels changed while the CPU tile cache was
-                    // bypassed; force a full rebuild if it is used again.
-                    self.base_key = None;
-                    self.drop_all_tiles(window);
+            let level = choose_gpu_mip_level(tier, effective_scale);
+            let cpu_cache_valid = self.base_key == Some(viewport_base_key(source, p));
+            let gpu_level_ready = self.gpu.level_is_current(source, level);
+            if !should_prefer_cpu(cpu_cache_valid, dirty.is_some(), gpu_level_ready) {
+                if let Some(frame) =
+                    self.ensure_gpu_frame(source, p, tier, level, window)
+                {
+                    if dirty.is_some() {
+                        // Source pixels changed while the CPU tile cache was
+                        // bypassed; force a full rebuild if it is used again.
+                        self.base_key = None;
+                        self.drop_all_tiles(window);
+                    }
+                    return CanvasFrame::Gpu(frame);
                 }
-                return CanvasFrame::Gpu(frame);
             }
         }
         CanvasFrame::Cpu(self.ensure_tiles_with_dirty(source, p, window, dirty))
@@ -1143,53 +1217,64 @@ impl ViewportCompositor {
         &mut self,
         source: &mut SourceCanvasCache,
         p: &CompositeParams,
-        effective_scale: f64,
         tier: u8,
+        level: usize,
         window: &mut gpui::Window,
     ) -> Option<GpuFrame> {
         let rev = source.last_pixel_rev;
-        let dims_changed = self.gpu.width != source.width || self.gpu.height != source.height;
-        if !self.gpu.checked || self.gpu.rev != rev || dims_changed {
-            for old in self.gpu.levels.drain(..) {
-                if let Some(image) = old {
-                    let _ = window.drop_image(image);
-                }
-            }
+        if !self.gpu.matches_dims(source) {
+            self.gpu.clear_levels(window);
             self.gpu.width = source.width;
             self.gpu.height = source.height;
-            self.gpu.rev = rev;
+            self.gpu.checked = false;
+            self.gpu.opaque = false;
+        }
+        if !self.gpu.checked || self.gpu.checked_rev != rev {
+            self.gpu.clear_levels(window);
             self.gpu.checked = true;
-            let opaque = source.bgra_premul.chunks_exact(4).all(|px| px[3] == 255);
+            self.gpu.checked_rev = rev;
+            let opaque = source
+                .bgra_premul
+                .chunks_exact(4)
+                .all(|px| px[3] == 255);
             self.gpu.opaque = opaque;
             if !opaque {
                 return None;
-            }
-            for level in 0..=MAX_MIP_LEVEL {
-                let built = if level == 0 {
-                    Some((source.width, source.height, source.bgra_premul.clone()))
-                } else {
-                    source
-                        .ensure_mip_level(level)
-                        .map(|(w, h, bytes)| (w, h, bytes.to_vec()))
-                };
-                let Some((w, h, bytes)) = built else {
-                    self.gpu.opaque = false;
-                    self.gpu.levels.clear();
-                    return None;
-                };
-                let Some(image) = bern_gpui::bgra_render_image(w, h, bytes) else {
-                    self.gpu.opaque = false;
-                    self.gpu.levels.clear();
-                    return None;
-                };
-                self.gpu.levels.push(Some(image));
             }
         }
         if !self.gpu.opaque {
             return None;
         }
-        let level = choose_gpu_mip_level(tier, effective_scale);
-        let image = self.gpu.levels.get(level)?.clone()?;
+        if !self.gpu.level_is_current(source, level) {
+            let built = if level == 0 {
+                Some((
+                    source.width,
+                    source.height,
+                    source.bgra_premul.clone(),
+                ))
+            } else {
+                source
+                    .ensure_mip_level(level)
+                    .map(|(w, h, bytes)| (w, h, bytes.to_vec()))
+            };
+            let Some((w, h, bytes)) = built else {
+                self.gpu.opaque = false;
+                self.gpu.clear_levels(window);
+                return None;
+            };
+            let Some(image) = bern_gpui::bgra_render_image(w, h, bytes) else {
+                self.gpu.opaque = false;
+                self.gpu.clear_levels(window);
+                return None;
+            };
+            if self.gpu.levels.len() <= level {
+                self.gpu.levels.resize_with(level + 1, || None);
+            }
+            if let Some(old) = self.gpu.levels[level].replace(GpuMipLevel { rev, image }) {
+                let _ = window.drop_image(old.image);
+            }
+        }
+        let image = self.gpu.levels.get(level)?.as_ref()?.image.clone();
         let nearest = tier == 0;
         let z = p.zoom.max(0.05);
         let w = p.canvas_w as f64 * z;
@@ -1236,23 +1321,7 @@ impl ViewportCompositor {
             ..*p
         };
 
-        let z = p.zoom.max(0.05);
-        let base_key = ViewportBaseKey {
-            out_w,
-            out_h,
-            paint_w_bits: p.paint_w.to_bits(),
-            paint_h_bits: p.paint_h.to_bits(),
-            canvas_w: p.canvas_w.max(1),
-            canvas_h: p.canvas_h.max(1),
-            has_pixels: source.has_pixels,
-            zoom_bits: z.to_bits(),
-            rot_bits: p.rotation_deg.to_bits(),
-            show_pixel_grid: p.show_pixel_grid,
-            filter_mode: p.filter_mode,
-            is_dark: p.is_dark,
-            backdrop_rgb: p.backdrop_rgb,
-            paper_border_rgb: p.paper_border_rgb,
-        };
+        let base_key = viewport_base_key(source, p);
 
         Self::prepare_mip_levels(source, &local_p, out_w, out_h);
 
@@ -1441,11 +1510,12 @@ impl ViewportCompositor {
         let mut slots: Vec<Option<(i64, i64, Vec<u8>)>> =
             (0..missing.len()).map(|_| None).collect();
         std::thread::scope(|scope| {
-            for (tiles, slot_chunk) in missing.chunks(chunk_size).zip(slots.chunks_mut(chunk_size))
-            {
+            for (tiles, slot_chunk) in missing.chunks(chunk_size).zip(slots.chunks_mut(chunk_size)) {
                 scope.spawn(move || {
                     for (&(col, row), slot) in tiles.iter().zip(slot_chunk.iter_mut()) {
-                        *slot = Some(Self::render_missing_tile(source, p, out_w, out_h, col, row));
+                        *slot = Some(Self::render_missing_tile(
+                            source, p, out_w, out_h, col, row,
+                        ));
                     }
                 });
             }
@@ -2630,5 +2700,39 @@ mod tests {
         let mut flags = [false; 4];
         mark_dirty_tile_flags(&mut flags, 2, 2, 10, 10, 10, 20);
         assert_eq!(flags, [false; 4]);
+    }
+
+    #[test]
+    fn cpu_cache_is_preferred_over_rebuilding_gpu_cache() {
+        // A warm CPU cache stays authoritative while dirty updates are applied
+        // or when the visible GPU mip level is stale.
+        assert!(should_prefer_cpu(true, true, false));
+        assert!(should_prefer_cpu(true, true, true));
+        assert!(should_prefer_cpu(true, false, false));
+        // When the GPU level is already current, no work is needed there.
+        assert!(!should_prefer_cpu(true, false, true));
+        // A cold CPU cache never blocks the GPU path.
+        assert!(!should_prefer_cpu(false, true, false));
+        assert!(!should_prefer_cpu(false, false, true));
+    }
+
+    #[test]
+    fn viewport_base_key_ignores_pan_and_tracks_view_changes() {
+        let source = SourceCanvasCache::new();
+        let p = params();
+        let key = viewport_base_key(&source, &p);
+        let panned = CompositeParams {
+            pan_x: 37.5,
+            pan_y: -12.25,
+            ..p
+        };
+        assert_eq!(key, viewport_base_key(&source, &panned));
+
+        let zoomed = CompositeParams { zoom: 2.0, ..p };
+        assert_ne!(key, viewport_base_key(&source, &zoomed));
+
+        let (out_w, out_h) = composite_output_dimensions(p.paint_w, p.paint_h, p.scale_factor);
+        assert_eq!(key.out_w, out_w);
+        assert_eq!(key.out_h, out_h);
     }
 }
